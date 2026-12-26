@@ -46,37 +46,17 @@ const PROBLEMS = [
   },
 ];
 
-const OBJECTIVES = [
-  {
-    title: 'Decouple deploy from release',
-    description: 'Dark-launch code safely at 0% rollout, then turn it on without touching the build.',
-    trace: 'percentage = 0',
-  },
-  {
-    title: 'Instant kill switch',
-    description: 'One toggle returns false to everyone, with no deploy in the path.',
-    trace: 'KILL_SWITCH_ACTIVE',
-  },
-  {
-    title: 'Deterministic sticky rollouts',
-    description: '0–100% bucketing that never reshuffles a user between checks.',
-    trace: 'Murmur3 · flag:user',
-  },
-  {
-    title: 'Attribute-based targeting',
-    description: 'First-match-wins rules over 13 operators, ANDed inside a rule.',
-    trace: 'TargetingRule · 13 ops',
-  },
-  {
-    title: 'Sub-millisecond evaluation',
-    description: 'Decisions are made in application memory, never against a network call.',
-    trace: 'in-process snapshot',
-  },
-  {
-    title: 'Strict multi-tenancy',
-    description: 'Organization → project → environment isolation, so no flag leaks across products.',
-    trace: 'Org → Project → Env',
-  },
+const REQUIREMENTS = [
+  ['01', 'Control exposure', 'Release to a small, stable audience and increase the percentage as confidence grows.'],
+  ['02', 'Target the right users', 'Enable a feature for a beta group or customer segment using attribute rules.'],
+  ['03', 'Stop a faulty feature', 'Give operators an emergency switch and a record of configuration changes.'],
+];
+
+const RESULTS = [
+  ['0', 'additional deploys to change a rollout', 'Adjust the percentage or kill switch from the dashboard.'],
+  ['0', 'Catalyst calls per local check', 'With background refresh, the SDK evaluates the loaded snapshot in memory.'],
+  ['0–100%', 'rollout control', 'Increase exposure in stages while keeping the same user in the same bucket.'],
+  ['3', 'standard environments', 'Each project starts with dev, staging, and prod, with separate flag states.'],
 ];
 
 type FlowLine = { value: string; reason?: string };
@@ -100,11 +80,11 @@ const GATES: Array<{ question: string; note: string; exits: FlowExit[] }> = [
     ],
   },
   {
-    question: 'Does a targeting rule match?',
-    note: 'Rules run by ascending priority; conditions are ANDed.',
+    question: 'Do targeting rules admit the user?',
+    note: 'The first matching rule wins. With no rules, continue to rollout.',
     exits: [
-      { label: 'matched', tone: 'go', lines: [{ value: 'continue' }] },
-      { label: 'no match', tone: 'stop', lines: [{ value: 'false', reason: 'DEFAULT_VALUE' }] },
+      { label: 'matched or no rules', tone: 'go', lines: [{ value: 'continue' }] },
+      { label: 'rules, no match', tone: 'stop', lines: [{ value: 'false', reason: 'DEFAULT_VALUE' }] },
     ],
   },
   {
@@ -151,8 +131,9 @@ export function LandingPage() {
         </Link>
         <nav className="landing-nav-links" aria-label="Public navigation">
           <a href="#problem">Problem</a>
-          <a href="#capabilities">Capabilities</a>
-          <a href="#architecture">Architecture</a>
+          <a href="#task">Task</a>
+          <a href="#capabilities">Solution</a>
+          <a href="#results">Results</a>
           <a href="#how-it-works">How it works</a>
           <Link className="btn-gold-outline" to="/login">Sign in</Link>
         </nav>
@@ -164,11 +145,11 @@ export function LandingPage() {
           <div className="hero-orbit orbit-two" aria-hidden="true" />
           <div className="hero-grid-mark" aria-hidden="true" />
           <div className="hero-copy">
-            <span className="eyebrow hero-eyebrow">The calm layer between idea and impact</span>
-            <h1 aria-label="Ship features with confidence">Ship features<br /><em>with confidence</em></h1>
+            <span className="eyebrow hero-eyebrow">Feature release control</span>
+            <h1>Ship features<br /><em>on your terms.</em></h1>
             <p>
-              Catalyst gives product teams a precise, observable control plane for feature flags,
-              gradual rollouts, and emergency decisions — without slowing down delivery.
+              A new feature can reach every user the moment it ships. Catalyst lets teams start
+              small, expand with confidence, and switch a faulty feature off without another deploy.
             </p>
             <div className="hero-actions">
               <Link className="btn-primary btn-large" to="/app">Get Started <span aria-hidden="true">→</span></Link>
@@ -176,7 +157,7 @@ export function LandingPage() {
             </div>
             <div className="hero-proof">
               <span className="proof-line" />
-              <span>Built for teams that refuse to guess</span>
+              <span>Deploy once. Release in stages.</span>
             </div>
           </div>
           <div className="hero-console" aria-label="Catalyst rollout preview">
@@ -203,8 +184,8 @@ export function LandingPage() {
                 <div className="console-footer"><span>ETag: W/&quot;a4f2:prod:18&quot;</span><span>synced just now</span></div>
               </div>
             </div>
-            <div className="console-float-card float-safe"><span className="float-icon">✓</span><span><strong>Safe by default</strong><small>Every flag has a fallback</small></span></div>
-            <div className="console-float-card float-live"><span className="pulse-ring" /><span><strong>12,842 evaluations</strong><small>and counting</small></span></div>
+            <div className="console-float-card float-safe"><span className="float-icon">✓</span><span><strong>Start at 0%</strong><small>New flags start with no rollout</small></span></div>
+            <div className="console-float-card float-live"><span className="pulse-ring" /><span><strong>Local checks</strong><small>with background refresh</small></span></div>
           </div>
         </section>
 
@@ -215,11 +196,11 @@ export function LandingPage() {
 
         <section className="landing-section problem-section" id="problem">
           <div className="section-intro">
-            <span className="eyebrow">The problem</span>
+            <span className="eyebrow">01 · Situation</span>
             <h2>One deploy.<br /><em>Everyone affected.</em></h2>
             <p>
-              Deploying code and releasing a feature are treated as a single event. Every deployment
-              immediately impacts all users, and the release process is inflexible by construction:
+              When deployment also means release, a faulty feature can affect everyone at once.
+              Teams need a way to limit exposure while they learn how the feature behaves.
             </p>
           </div>
           <div className="problem-grid">
@@ -233,11 +214,31 @@ export function LandingPage() {
           </div>
         </section>
 
+        <section className="landing-section task-section" id="task">
+          <div className="section-intro">
+            <span className="eyebrow">02 · Task</span>
+            <h2>Build a release control plane.</h2>
+            <p>
+              The goal was a platform that lets teams decide who sees a feature, increase exposure
+              gradually, and stop it quickly when something goes wrong.
+            </p>
+          </div>
+          <div className="task-grid">
+            {REQUIREMENTS.map(([number, title, description]) => (
+              <article className="task-card" key={title}>
+                <span className="objective-number">{number}</span>
+                <h3>{title}</h3>
+                <p>{description}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
         <section className="landing-section" id="capabilities">
           <div className="section-intro">
-            <span className="eyebrow">A sharper release ritual</span>
-            <h2>Control the moment.<br /><em>Keep the momentum.</em></h2>
-            <p>Every capability is designed to make the safe path the easy path.</p>
+            <span className="eyebrow">03 · Action</span>
+            <h2>I built Catalyst.<br /><em>Control at every step.</em></h2>
+            <p>A dashboard, an API, and a Python SDK turn release decisions into configurable controls.</p>
           </div>
           <div className="feature-grid">
             {FEATURES.map((feature, index) => (
@@ -252,34 +253,13 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section className="landing-section objectives-section" id="objectives">
-          <div className="section-intro compact">
-            <span className="eyebrow">Objectives</span>
-            <h2>What the system<br /><em>must do.</em></h2>
-            <p>Six concrete objectives, each traceable to a feature rather than a promise.</p>
-          </div>
-          <ol className="objective-list">
-            {OBJECTIVES.map((objective, index) => (
-              <li className="objective-row" key={objective.title}>
-                <span className="objective-number" aria-hidden="true">0{index + 1}</span>
-                <div>
-                  <h3>{objective.title}</h3>
-                  <p>{objective.description}</p>
-                </div>
-                <span className="objective-trace">{objective.trace}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
-
         <section className="landing-section" id="architecture">
           <div className="section-intro">
-            <span className="eyebrow">Architecture</span>
+            <span className="eyebrow">Action · System design</span>
             <h2>Two planes.<br /><em>One source of truth.</em></h2>
             <p>
-              The control plane decides; the data plane serves those decisions from memory. Your
-              app calls the SDK, the SDK pulls a versioned snapshot, and every check after that is
-              local.
+              The API manages configuration and serves versioned snapshots. With background refresh
+              enabled, the SDK evaluates flags in application memory.
             </p>
           </div>
           <div className="architecture">
@@ -309,7 +289,7 @@ export function LandingPage() {
               <span className="arch-wire arch-wire-response" />
             </div>
             <div className="arch-plane">
-              <div className="arch-plane-head"><span>Control plane</span><small>decides</small></div>
+              <div className="arch-plane-head"><span>Control plane</span><small>manages configuration</small></div>
               <div className="arch-stack">
                 <div className="arch-node">
                   <strong>React 19 Dashboard</strong>
@@ -336,14 +316,14 @@ export function LandingPage() {
           </div>
           <p className="architecture-caption">
             <span aria-hidden="true">✦</span>
-            A mutation bumps the environment version, the snapshot is refetched, and the next
-            request reads the new decision locally.
+            A configuration change bumps the environment version. The SDK picks up the new
+            snapshot on its next refresh.
           </p>
         </section>
 
         <section className="landing-section evaluation-section" id="evaluation">
           <div className="section-intro compact">
-            <span className="eyebrow">Evaluation order</span>
+            <span className="eyebrow">Action · Evaluation order</span>
             <h2>Four gates.<br /><em>One boolean.</em></h2>
             <p>
               Kill switch → enable to all → rules by priority → percentage rollout. Every branch is
@@ -381,6 +361,26 @@ export function LandingPage() {
               Every path returns a boolean and a reason code — the dashboard playground shows the
               same path for a real user.
             </div>
+          </div>
+        </section>
+
+        <section className="landing-section results-section" id="results">
+          <div className="section-intro">
+            <span className="eyebrow">04 · Result</span>
+            <h2>Smaller releases.<br /><em>More control.</em></h2>
+            <p>
+              Teams can release to a small group, expand in stages, and turn a feature off
+              without rebuilding the application.
+            </p>
+          </div>
+          <div className="result-grid">
+            {RESULTS.map(([value, title, description]) => (
+              <article className="result-card" key={title}>
+                <strong className="result-value">{value}</strong>
+                <h3>{title}</h3>
+                <p>{description}</p>
+              </article>
+            ))}
           </div>
         </section>
 

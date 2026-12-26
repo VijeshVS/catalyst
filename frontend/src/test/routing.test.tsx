@@ -34,7 +34,7 @@ afterEach(() => {
 describe('public and protected routing', () => {
   it('renders the public landing page at the root', async () => {
     renderAt('/');
-    expect(await screen.findByRole('heading', { name: /ship features with confidence/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /ship features on your terms/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /get started/i })).toHaveAttribute('href', '/app');
     expect(screen.getByText('Feature Flags')).toBeInTheDocument();
     expect(screen.getByText('FastAPI')).toBeInTheDocument();
@@ -71,7 +71,7 @@ describe('public and protected routing', () => {
     expect(cta).toHaveAttribute('href', '/docs');
   });
 
-  it('explains the problem, objectives, architecture, and evaluation order', async () => {
+  it('explains the situation, task, action, and results', async () => {
     renderAt('/');
 
     expect(await screen.findByRole('heading', { name: /one deploy/i })).toBeInTheDocument();
@@ -84,8 +84,11 @@ describe('public and protected routing', () => {
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
     }
 
-    expect(screen.getByRole('heading', { name: /what the system/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Deterministic sticky rollouts' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /build a release control plane/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Control exposure' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /i built catalyst/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /smaller releases/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Catalyst calls per local check' })).toBeInTheDocument();
 
     // Both planes and the snapshot fetch path must be named on the page.
     expect(screen.getByRole('heading', { name: /two planes/i })).toBeInTheDocument();
