@@ -254,6 +254,19 @@
 .problem-card h3 { margin: 12px 0 9px; color: var(--text-primary); font: 700 19px var(--font-display); }
 .problem-card p { max-width: 48ch; color: var(--text-secondary); font-size: 11px; line-height: 1.85; }
 
+/* Landing: task and results */
+.task-grid, .result-grid { display: grid; gap: 14px; }
+.task-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.task-card, .result-card { padding: 26px; border: 1px solid var(--border-color); border-radius: 13px; background: linear-gradient(145deg, var(--surface-1), var(--surface-2)); }
+.task-card { border-top: 2px solid var(--gold-muted); }
+.task-card h3, .result-card h3 { color: var(--text-primary); font: 700 19px/1.3 var(--font-display); }
+.task-card h3 { margin: 18px 0 9px; }
+.task-card p, .result-card p { color: var(--text-secondary); font-size: 13px; line-height: 1.7; }
+.result-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.result-card { border-color: var(--border-hover); background: radial-gradient(circle at top left, var(--gold-wash), transparent 75%), var(--surface-1); }
+.result-value { display: block; color: var(--gold-bright); font: 800 clamp(38px, 4vw, 58px)/1 var(--font-display); letter-spacing: -2px; }
+.result-card h3 { margin: 18px 0 9px; }
+
 /* ── Landing: objectives ────────────────────────────────────────────── */
 .objectives-section { display: grid; grid-template-columns: .78fr 1.22fr; gap: 80px; }
 .objective-list { margin: 0; border-top: 1px solid var(--border-color); list-style: none; }
@@ -773,6 +786,7 @@ textarea.form-input { resize: vertical; line-height: 1.6; }
   .landing-section { padding-top: 90px; } .section-intro { margin-bottom: 32px; } .section-intro h2 { font-size: 39px; }
   .feature-grid { grid-template-columns: 1fr; } .feature-card { min-height: 220px; } .feature-card h3 { margin-top: 35px; }
   .problem-grid { grid-template-columns: 1fr; }
+  .task-grid, .result-grid { grid-template-columns: 1fr; }
   .objective-row { grid-template-columns: 30px minmax(0, 1fr); gap: 12px; }
   .objective-trace { grid-column: 2; justify-self: start; max-width: none; margin-top: 7px; text-align: left; }
   .how-section { display: block; padding-bottom: 90px; } .how-section .section-intro { margin-bottom: 35px; }
