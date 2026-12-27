@@ -1,37 +1,12 @@
 """The demo catalogue.
 
 Fictional titles keep the example free of licensing questions. `hue` drives the
-CSS-gradient poster on the frontend, and `regions` / `genres` are the signals
-the flag-gated ranking boosts.
+CSS-gradient poster. Genres and regions are display metadata.
 """
 
 from __future__ import annotations
 
 from typing import Any
-
-COUNTRY_LABELS: dict[str, str] = {
-    "IN": "India",
-    "US": "United States",
-    "GB": "United Kingdom",
-    "JP": "Japan",
-    "DE": "Germany",
-    "BR": "Brazil",
-}
-
-GENRES: list[str] = [
-    "Action",
-    "Animation",
-    "Comedy",
-    "Documentary",
-    "Drama",
-    "Family",
-    "Fantasy",
-    "History",
-    "Music",
-    "Romance",
-    "Sci-Fi",
-    "Thriller",
-]
 
 PLANS: list[str] = ["free", "premium", "family"]
 

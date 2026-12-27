@@ -14,8 +14,27 @@
     />
     <link rel="stylesheet" href="/styles.css" />
   </head>
-  <body>
+  <body class="boot-pending">
     <div class="ambient" aria-hidden="true"></div>
+
+    <!-- Boot gate: the app stays behind this overlay until the API answers
+         its health check. Render's free tier sleeps when idle, so the first
+         visit can wait 1-2 minutes for the backend to wake. -->
+    <div class="boot-gate" id="boot-gate" role="status" aria-live="polite">
+      <div class="boot-card">
+        <div class="boot-spinner" aria-hidden="true"></div>
+        <p class="eyebrow">Reelwise is starting</p>
+        <h2>Waking up the recommendation backend…</h2>
+        <p class="boot-status" id="boot-status">
+          Contacting the API health check. The backend runs on Render's free
+          tier and sleeps when idle, so this first load can take 1–2 minutes.
+        </p>
+        <p class="boot-elapsed" id="boot-elapsed"></p>
+        <button type="button" class="boot-retry" id="boot-retry" hidden>
+          Still not responding — retry now
+        </button>
+      </div>
+    </div>
 
     <header class="topbar">
       <a class="brand" href="/" aria-label="Reelwise home">
@@ -39,7 +58,7 @@
         <span class="env-pill" id="env-pill" hidden>dev</span>
         <span class="health" id="health">
           <span class="status-dot" id="status-dot" aria-hidden="true"></span>
-          <span id="health-text">Connecting to Catalyst</span>
+          <span id="health-text">Starting backend…</span>
         </span>
         <a
           class="ghost-link"
@@ -58,61 +77,27 @@
       <section class="audience" aria-labelledby="audience-title">
         <div class="audience-copy">
           <p class="eyebrow">Audience simulator</p>
-          <h1 id="audience-title">A recommendation rail that shows its reasoning.</h1>
+          <h1 id="audience-title">How three flags shape your watchlist</h1>
           <p class="lede">
-            Pick a viewer, market, taste and plan. Every control becomes a Catalyst
-            targeting attribute, and the flags below decide which ranking signals
-            are allowed to run.
+            Choose a viewer and plan to see what changes. The decision ledger
+            explains why each feature is on or off.
           </p>
-          <ul class="audience-notes" aria-label="What the controls drive">
-            <li><span class="note-dot"></span>Country drives location-aware ranking</li>
-            <li><span class="note-dot"></span>Genre drives the affinity boost</li>
-            <li><span class="note-dot"></span>Plan unlocks the premium shelf</li>
+          <ul class="audience-notes" aria-label="What the flags control">
+            <li><span class="note-dot"></span>The engine picks titles for each viewer. When off, it shows global trends.</li>
+            <li><span class="note-dot"></span>Premium and Family plans unlock early access.</li>
+            <li><span class="note-dot"></span>Previews start automatically for half of viewers.</li>
           </ul>
           <div class="demo-tip">
             <p class="eyebrow">Try this</p>
             <p>
-              Set the market to <strong>Global</strong> to drop location ranking. Switch
-              the plan to <strong>Free</strong> to hide the premium shelf. Shuffle the
-              viewer until <strong>autoplay</strong> flips sides.
+              Switch to <strong>Free</strong> to hide the premium shelf.
+              <strong>Shuffle</strong> the viewer, then open a title to check autoplay.
             </p>
           </div>
         </div>
 
         <form class="controls" id="viewer-form" autocomplete="off">
-          <div class="control">
-            <label for="country">Market</label>
-            <div class="select-wrap">
-              <select id="country" name="country">
-                <option value="IN">India</option>
-                <option value="US">United States</option>
-                <option value="GB">United Kingdom</option>
-                <option value="JP">Japan</option>
-                <option value="DE">Germany</option>
-                <option value="BR">Brazil</option>
-                <option value="">Global (no country attribute)</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="control">
-            <label for="genre">Most-watched genre</label>
-            <div class="select-wrap">
-              <select id="genre" name="genre">
-                <option value="Sci-Fi">Sci-Fi</option>
-                <option value="Drama">Drama</option>
-                <option value="Thriller">Thriller</option>
-                <option value="Action">Action</option>
-                <option value="Romance">Romance</option>
-                <option value="Comedy">Comedy</option>
-                <option value="Documentary">Documentary</option>
-                <option value="Animation">Animation</option>
-                <option value="">Surprise me (no attribute)</option>
-              </select>
-            </div>
-          </div>
-
-          <fieldset class="control plan-control">
+          <fieldset class="control">
             <legend>Plan</legend>
             <div class="segments" role="radiogroup" aria-label="Plan">
               <label class="segment">
@@ -130,7 +115,7 @@
             </div>
           </fieldset>
 
-          <div class="control viewer-control">
+          <div class="control">
             <label for="user-id">Viewer ID</label>
             <div class="viewer-row">
               <input id="user-id" name="user_id" type="text" value="viewer-1" spellcheck="false" />
@@ -141,7 +126,7 @@
                 Shuffle
               </button>
             </div>
-            <p class="hint">The sticky rollout hashes the ID, so the same viewer keeps the same side.</p>
+            <p class="hint">Reuse a viewer ID to see the same picks and autoplay decision.</p>
           </div>
 
           <button type="submit" class="primary">Refresh rail</button>
@@ -159,7 +144,7 @@
             <p class="eyebrow" id="mode-eyebrow">Personalized rail</p>
             <h2 id="rail-title">Recommended for you</h2>
             <p class="rail-subtitle" id="rail-subtitle">
-              Eight titles, ranked by the signals the flags allow.
+              Eight titles ranked by simulated match score.
             </p>
           </div>
           <div class="rail-head-side">
@@ -202,7 +187,7 @@
             </p>
           </div>
           <div class="flags-side">
-            <span class="counter" id="flag-counter">5 flags</span>
+            <span class="counter" id="flag-counter">3 flags</span>
             <span class="snapshot-meta" id="snapshot-meta-2">—</span>
           </div>
         </div>
@@ -212,7 +197,7 @@
       <section class="how" aria-labelledby="how-title">
         <div>
           <p class="eyebrow">Under the hood</p>
-          <h2 id="how-title">One refresh, five local decisions.</h2>
+          <h2 id="how-title">One refresh, three local decisions.</h2>
         </div>
         <ol class="how-steps">
           <li>
@@ -225,11 +210,11 @@
           </li>
           <li>
             <span class="step-number">03</span>
-            <p>The Python SDK evaluates the five flags locally for this viewer.</p>
+            <p>The Python SDK evaluates the three flags locally for this viewer.</p>
           </li>
           <li>
             <span class="step-number">04</span>
-            <p>Reelwise ranks its own catalogue, using only the signals the flags allow.</p>
+            <p>Reelwise chooses the main list, shows or hides the shelf and sets autoplay.</p>
           </li>
         </ol>
       </section>
@@ -242,9 +227,9 @@
         Recommendations are computed locally; Catalyst supplies the decisions.
       </p>
       <p class="footer-links">
-        <a href="/docs" target="_blank" rel="noreferrer">API docs</a>
+        <a href="#" id="api-docs-link" target="_blank" rel="noreferrer">API docs</a>
         <span aria-hidden="true">·</span>
-        <a href="/api/health" target="_blank" rel="noreferrer">SDK health</a>
+        <a href="#" id="sdk-health-link" target="_blank" rel="noreferrer">SDK health</a>
       </p>
     </footer>
 
@@ -279,6 +264,7 @@
       </div>
     </dialog>
 
+    <script src="/config.js"></script>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

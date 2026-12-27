@@ -12,8 +12,14 @@ const REGION_LABELS = {
   IS: "Iceland",
   AE: "UAE",
 };
-const COUNTRY_CODES = new Set(["IN", "US", "GB", "JP", "DE", "BR", ""]);
 const PLANS = new Set(["free", "premium", "family"]);
+
+// "" = same origin (local one-process mode). Deployed on Vercel this is the
+// Render API origin, set in config.js.
+const API_BASE = (window.REELWISE_API_BASE ?? "").replace(/\/+$/, "");
+function apiUrl(path) {
+  return `${API_BASE}${path}`;
+}
 
 const REASON_TEXT = {
   ENABLE_ALL_USERS: "Served true to everyone; no targeting or rollout was consulted.",
@@ -29,8 +35,6 @@ const REASON_TEXT = {
 
 const state = {
   userId: "viewer-1",
-  country: "IN",
-  genre: "Sci-Fi",
   plan: "premium",
   data: null,
   controller: null,
@@ -41,8 +45,6 @@ const state = {
 
 const els = {
   form: document.querySelector("#viewer-form"),
-  country: document.querySelector("#country"),
-  genre: document.querySelector("#genre"),
   userId: document.querySelector("#user-id"),
   shuffle: document.querySelector("#shuffle"),
   envPill: document.querySelector("#env-pill"),
@@ -79,6 +81,12 @@ const els = {
   detailMetaMarkets: document.querySelector("#detail-meta-markets"),
   detailSignals: document.querySelector("#detail-signals"),
   autoplayNote: document.querySelector("#autoplay-note"),
+  bootGate: document.querySelector("#boot-gate"),
+  bootStatus: document.querySelector("#boot-status"),
+  bootElapsed: document.querySelector("#boot-elapsed"),
+  bootRetry: document.querySelector("#boot-retry"),
+  apiDocsLink: document.querySelector("#api-docs-link"),
+  sdkHealthLink: document.querySelector("#sdk-health-link"),
 };
 
 /* ------------------------------------------------------------- utilities */
@@ -93,8 +101,6 @@ function make(tag, className, text) {
 function params() {
   return new URLSearchParams({
     user_id: state.userId,
-    country: state.country,
-    genre: state.genre,
     plan: state.plan,
   });
 }
@@ -106,20 +112,12 @@ function syncUrl() {
 
 function hydrateFromUrl() {
   const query = new URLSearchParams(location.search);
-  const country = (query.get("country") ?? "IN").toUpperCase();
-  const genre = query.get("genre") ?? "Sci-Fi";
   const plan = (query.get("plan") ?? "premium").toLowerCase();
   const userId = (query.get("user_id") ?? "viewer-1").trim();
 
-  if (COUNTRY_CODES.has(country)) state.country = country;
   if (PLANS.has(plan)) state.plan = plan;
   if (userId) state.userId = userId.slice(0, 80);
-  if ([...els.genre.options].some((option) => option.value === genre)) {
-    state.genre = genre;
-  }
 
-  els.country.value = state.country;
-  els.genre.value = state.genre;
   els.userId.value = state.userId;
   const planInput = els.form.querySelector(`input[name="plan"][value="${state.plan}"]`);
   if (planInput) planInput.checked = true;
@@ -132,8 +130,6 @@ function formatRuntime(minutes) {
 }
 
 function signalClass(text) {
-  if (text.startsWith("Popular in")) return "signal location";
-  if (text.startsWith("Matches your")) return "signal genre";
   if (text.startsWith("Early access")) return "signal premium";
   return "signal neutral";
 }
@@ -156,7 +152,7 @@ async function load() {
   syncUrl();
 
   try {
-    const response = await fetch(`/api/recommendations?${params().toString()}`, {
+    const response = await fetch(apiUrl(`/api/recommendations?${params().toString()}`), {
       signal: controller.signal,
     });
     if (!response.ok) throw new Error(`The recommendations API answered ${response.status}.`);
@@ -168,7 +164,7 @@ async function load() {
     if (error.name === "AbortError") return;
     setStatus("warn", "App offline");
     showNotice(
-      `Could not load recommendations: ${error.message} Is the FastAPI process running?`,
+      `Could not load recommendations: ${error.message} The backend may still be waking up — try Refresh rail in a moment.`,
       true,
     );
   } finally {
@@ -209,7 +205,7 @@ function render(data) {
   els.modeEyebrow.textContent = personalized ? "Personalized rail" : "Fallback rail";
   els.railTitle.textContent = personalized ? "Recommended for you" : "Trending now";
   els.railSubtitle.textContent = personalized
-    ? `${data.recommendations.length} titles · ${audience.country_label} · ${audience.genre_label} · ${PLAN_LABELS[audience.plan]} plan`
+    ? `${data.recommendations.length} titles · Simulated matches for ${audience.user_id} · ${PLAN_LABELS[audience.plan]} plan`
     : "Global popularity · the recommendation-engine master switch is off";
   els.modeBadge.dataset.mode = mode;
   els.modeLabel.textContent = personalized ? "Personalized engine" : "Trending fallback";
@@ -436,16 +432,6 @@ els.form.addEventListener("submit", (event) => {
   load();
 });
 
-els.country.addEventListener("change", () => {
-  state.country = els.country.value;
-  load();
-});
-
-els.genre.addEventListener("change", () => {
-  state.genre = els.genre.value;
-  load();
-});
-
 els.form.querySelectorAll('input[name="plan"]').forEach((input) => {
   input.addEventListener("change", () => {
     if (!input.checked) return;
@@ -481,7 +467,7 @@ els.dialog.addEventListener("close", () => {
 
 async function checkHealth() {
   try {
-    const response = await fetch("/api/health", { cache: "no-store" });
+    const response = await fetch(apiUrl("/api/health"), { cache: "no-store" });
     if (!response.ok) throw new Error(String(response.status));
     const health = await response.json();
     if (state.data?.snapshot.degraded) return;
@@ -491,6 +477,79 @@ async function checkHealth() {
   }
 }
 
+/* -------------------------------------------------------------- boot gate */
+/*
+ * The page stays behind the boot-gate overlay until the backend answers
+ * /healthz. Render's free tier spins the API down when idle, so the first
+ * request can take 1-2 minutes to wake it: the first poll is allowed to
+ * hang for up to two minutes (Render holds that same request while waking),
+ * and later failures retry every few seconds until the API is up.
+ */
+const BOOT_ATTEMPT_TIMEOUT_MS = 120_000;
+const BOOT_RETRY_DELAY_MS = 3_000;
+const BOOT_RETRY_BUTTON_AFTER_MS = 90_000;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitForBackend() {
+  const startedAt = Date.now();
+  let attempts = 0;
+
+  const ticker = setInterval(() => {
+    const elapsed = Math.round((Date.now() - startedAt) / 1000);
+    els.bootElapsed.textContent = `Elapsed ${elapsed}s · attempt ${attempts}`;
+    if (Date.now() - startedAt > BOOT_RETRY_BUTTON_AFTER_MS) {
+      els.bootRetry.hidden = false;
+    }
+  }, 1000);
+
+  try {
+    for (;;) {
+      attempts += 1;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), BOOT_ATTEMPT_TIMEOUT_MS);
+      try {
+        const response = await fetch(apiUrl(`/healthz?boot=${Date.now()}`), {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!response.ok) throw new Error(`health check answered ${response.status}`);
+        return true;
+      } catch {
+        els.bootStatus.textContent =
+          "The backend has not answered yet. It runs on Render's free tier " +
+          "and wakes on the first request — polling every few seconds until it does.";
+        await sleep(BOOT_RETRY_DELAY_MS);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  } finally {
+    clearInterval(ticker);
+  }
+}
+
+function revealApp() {
+  document.body.classList.remove("boot-pending");
+  if (els.bootGate) els.bootGate.hidden = true;
+}
+
+async function boot() {
+  setStatus("warn", "Waking up the backend…");
+  await waitForBackend();
+  await load();
+  checkHealth();
+  // The backend answered its health check, so the app may be used even if
+  // the first recommendations request hiccuped (its notice explains).
+  revealApp();
+}
+
+els.bootRetry?.addEventListener("click", () => location.reload());
+
+if (els.apiDocsLink) els.apiDocsLink.href = apiUrl("/docs");
+if (els.sdkHealthLink) els.sdkHealthLink.href = apiUrl("/api/health");
+
 hydrateFromUrl();
-load();
-checkHealth();
+boot();

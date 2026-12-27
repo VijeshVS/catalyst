@@ -5,7 +5,7 @@ before exposing a feature:
 
 | Example | What it does | Flags |
 |---|---|---|
-| [Reelwise](video-recommendations/README.md) | FastAPI video-recommendation demo with a dependency-free frontend and a decision ledger | `recommendation-engine`, `location-aware-ranking`, `genre-affinity-boost`, `premium-shelf`, `autoplay-previews` |
+| [Reelwise](video-recommendations/README.md) | FastAPI video-recommendation demo with a dependency-free frontend and a decision ledger | `recommendation-engine`, `premium-shelf`, `autoplay-previews` |
 
 ## Setup
 
