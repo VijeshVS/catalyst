@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -29,6 +29,7 @@ function response(body: unknown, status = 200): Response {
 afterEach(() => {
   clearAuthTokens();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe('public and protected routing', () => {
@@ -36,10 +37,33 @@ describe('public and protected routing', () => {
     renderAt('/');
     expect(await screen.findByRole('heading', { name: /ship features on your terms/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /get started/i })).toHaveAttribute('href', '/app');
-    expect(screen.getByRole('button', { name: /watch demo/i })).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(screen.queryByRole('button', { name: /watch demo/i })).not.toBeInTheDocument();
     expect(document.querySelector('video')).toBeNull();
     expect(screen.getByText('Feature Flags')).toBeInTheDocument();
     expect(screen.getByText('FastAPI')).toBeInTheDocument();
+  });
+
+  it('links to the Reelwise account without shipping a password', async () => {
+    const request = vi.fn();
+    vi.stubGlobal('fetch', request);
+    renderAt('/');
+    const link = await screen.findByRole('link', { name: 'RealWise Login' });
+    expect(link).toHaveAttribute('href', '/login?demo=reelwise');
+    fireEvent.click(link);
+    expect(await screen.findByLabelText('Email address')).toHaveValue('reelwise-demo@example.com');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('fills both fields in local Reelwise mode and waits for the presenter to submit', async () => {
+    vi.stubEnv('MODE', 'reelwise');
+    const request = vi.fn(async () => response({ email: 'presenter@example.com', password: 'example-only' }));
+    vi.stubGlobal('fetch', request);
+    renderAt('/login?demo=reelwise');
+    expect(await screen.findByLabelText('Email address')).toHaveValue('presenter@example.com');
+    expect(screen.getByLabelText('Password')).toHaveValue('example-only');
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith('/__reelwise-login', expect.objectContaining({ method: 'POST' }));
   });
 
   it('serves the SDK documentation at /docs without authentication', async () => {
@@ -115,7 +139,8 @@ describe('public and protected routing', () => {
   it('redirects an unauthenticated deep link to login', async () => {
     renderAt('/app/orgs/org-1/projects/project-1/environments');
     expect(await screen.findByRole('heading', { name: /return to your control room/i })).toBeInTheDocument();
-    expect(screen.getByLabelText('Email address')).toBeInTheDocument();
+    expect(screen.getByLabelText('Email address')).toHaveValue('');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
   });
 
   it('restores a session and renders the organization dashboard', async () => {
