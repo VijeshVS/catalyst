@@ -1,26 +1,20 @@
-"""Flag-gated ranking for the Reelwise demo.
-
-The ranking is intentionally readable: a baseline popularity score plus a
-location boost and a genre-affinity boost, each of which only runs when its
-Catalyst flag says yes. Every card carries the signals that moved it, so the
-audience simulator explains itself instead of asking for trust.
-"""
+"""Flag-gated ranking for the Reelwise demo."""
 
 from __future__ import annotations
 
+from random import Random
 from typing import Any
 
-from catalog import CATALOG, COUNTRY_LABELS
+from catalog import CATALOG
 
 RAIL_SIZE = 8
 SHELF_SIZE = 4
-LOCATION_BOOST = 34.0
-GENRE_BOOST = 30.0
-POPULARITY_WEIGHT = 0.6
 
 
-def _card(video: dict[str, Any], signals: list[str], score: float) -> dict[str, Any]:
-    """Shape one catalogue row for the frontend, without internal weights."""
+def _card(video: dict[str, Any], signal: str, match: int | None = None) -> dict[str, Any]:
+    """Use the popularity-based display score outside the personalized rail."""
+    if match is None:
+        match = round(50 + video["popularity"] * 0.6 * 0.4)
     return {
         "id": video["id"],
         "title": video["title"],
@@ -32,51 +26,24 @@ def _card(video: dict[str, Any], signals: list[str], score: float) -> dict[str, 
         "tagline": video["tagline"],
         "hue": video["hue"],
         "premium": video["premium"],
-        # A presentation-friendly score. It is derived, never used to decide.
-        "match": min(99, max(50, round(50 + score * 0.4))),
-        "signals": signals,
+        "match": match,
+        "signals": [signal],
     }
 
 
-def rank_personalized(
-    country: str,
-    genre: str,
-    *,
-    use_location: bool,
-    use_genre: bool,
-) -> list[dict[str, Any]]:
-    """Rank the catalogue for one viewer with the enabled signals."""
-    scored: list[tuple[float, dict[str, Any], list[str]]] = []
-
-    for video in CATALOG:
-        score = video["popularity"] * POPULARITY_WEIGHT
-        signals: list[str] = []
-
-        if use_location and country and country in video["regions"]:
-            score += LOCATION_BOOST
-            signals.append(f"Popular in {COUNTRY_LABELS.get(country, country)}")
-
-        if use_genre and genre and genre in video["genres"]:
-            score += GENRE_BOOST
-            signals.append(f"Matches your {genre} history")
-
-        if not signals:
-            signals.append("Trending worldwide")
-
-        scored.append((score, video, signals))
-
-    scored.sort(key=lambda row: (-row[0], row[1]["title"]))
-    return [
-        _card(video, signals, score)
-        for score, video, signals in scored[:RAIL_SIZE]
-    ]
+def rank_personalized(user_id: str) -> list[dict[str, Any]]:
+    """Simulate stable match scores for each viewer without storing watch history."""
+    rng = Random(user_id)
+    picks = [_card(video, "Picked for you", rng.randint(50, 99)) for video in CATALOG]
+    picks.sort(key=lambda item: -item["match"])
+    return picks[:RAIL_SIZE]
 
 
 def trending() -> list[dict[str, Any]]:
     """The fallback rail used when the master switch is off."""
     ordered = sorted(CATALOG, key=lambda video: (-video["popularity"], video["title"]))
     return [
-        _card(video, ["Trending worldwide"], video["popularity"] * POPULARITY_WEIGHT)
+        _card(video, "Trending worldwide")
         for video in ordered[:RAIL_SIZE]
     ]
 
@@ -95,12 +62,10 @@ def early_access_shelf(recommended_ids: set[str]) -> list[dict[str, Any]]:
 
     shelf: list[dict[str, Any]] = []
     for video in premium:
-        shelf.append(
-            _card(video, ["Early access for Premium"], video["popularity"] * 0.6)
-        )
+        shelf.append(_card(video, "Early access for Premium"))
     for video in newest:
         if len(shelf) >= SHELF_SIZE:
             break
-        shelf.append(_card(video, ["New this season"], video["popularity"] * 0.6))
+        shelf.append(_card(video, "New this season"))
 
     return shelf[:SHELF_SIZE]

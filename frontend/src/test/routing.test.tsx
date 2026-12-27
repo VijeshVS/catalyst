@@ -36,6 +36,8 @@ describe('public and protected routing', () => {
     renderAt('/');
     expect(await screen.findByRole('heading', { name: /ship features on your terms/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /get started/i })).toHaveAttribute('href', '/app');
+    expect(screen.getByRole('button', { name: /watch demo/i })).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(document.querySelector('video')).toBeNull();
     expect(screen.getByText('Feature Flags')).toBeInTheDocument();
     expect(screen.getByText('FastAPI')).toBeInTheDocument();
   });

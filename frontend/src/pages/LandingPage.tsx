@@ -1,4 +1,7 @@
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+
+import demoVideo from '../assets/catalyst-demo.mp4';
 
 const FEATURES = [
   {
@@ -119,6 +122,9 @@ const STEPS = [
 ];
 
 export function LandingPage() {
+  const demoDialog = useRef<HTMLDialogElement>(null);
+  const [watchingDemo, setWatchingDemo] = useState(false);
+
   return (
     <div className="landing-page">
       <header className="landing-nav">
@@ -153,8 +159,44 @@ export function LandingPage() {
             </p>
             <div className="hero-actions">
               <Link className="btn-primary btn-large" to="/app">Get Started <span aria-hidden="true">→</span></Link>
-              <a className="btn-gold-outline btn-large" href="/docs">View Docs <span aria-hidden="true">→</span></a>
+              <button
+                type="button"
+                className="btn-gold-outline btn-large"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  demoDialog.current?.showModal();
+                  setWatchingDemo(true);
+                }}
+              >
+                <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+                  <path fill="currentColor" d="M3 2a1 1 0 0 1 1.5-.86l10 6a1 1 0 0 1 0 1.72l-10 6A1 1 0 0 1 3 14Z" />
+                </svg>
+                Watch demo
+              </button>
+              <a className="hero-docs-link" href="/docs">View Docs <span aria-hidden="true">→</span></a>
             </div>
+            <dialog
+              ref={demoDialog}
+              className="demo-dialog"
+              aria-labelledby="demo-title"
+              onClose={() => setWatchingDemo(false)}
+              onClick={(event) => {
+                if (event.target === event.currentTarget) event.currentTarget.close();
+              }}
+            >
+              <div className="demo-header">
+                <h2 id="demo-title">Catalyst demo</h2>
+                <span>40 sec</span>
+                <button type="button" className="icon-button" aria-label="Close demo" onClick={() => demoDialog.current?.close()}>
+                  ×
+                </button>
+              </div>
+              {watchingDemo && (
+                <video src={demoVideo} aria-label="Checkout rollout with Catalyst" controls autoPlay playsInline>
+                  <a href={demoVideo}>Download the Catalyst demo</a>
+                </video>
+              )}
+            </dialog>
             <div className="hero-proof">
               <span className="proof-line" />
               <span>Deploy once. Release in stages.</span>

@@ -50,38 +50,6 @@ FLAGS: list[dict[str, Any]] = [
         "rules": [],
     },
     {
-        "key": "location-aware-ranking",
-        "name": "Location-aware ranking",
-        "description": "Boosts titles that are popular in the viewer's market.",
-        "state": {"enabled": True, "enable_all": False, "percentage": 100},
-        "rules": [
-            {
-                "name": "Supported markets",
-                "conditions": [
-                    {
-                        "attr": "country",
-                        "op": "in",
-                        "value": ["IN", "US", "GB", "JP", "DE", "BR"],
-                    }
-                ],
-                "serve": True,
-            }
-        ],
-    },
-    {
-        "key": "genre-affinity-boost",
-        "name": "Genre affinity boost",
-        "description": "Ranks titles in the genre the viewer watches most.",
-        "state": {"enabled": True, "enable_all": False, "percentage": 100},
-        "rules": [
-            {
-                "name": "Viewer has a favourite genre",
-                "conditions": [{"attr": "favorite_genre", "op": "exists", "value": True}],
-                "serve": True,
-            }
-        ],
-    },
-    {
         "key": "premium-shelf",
         "name": "Premium early-access shelf",
         "description": "Shows the early-access rail to paid plans only.",
