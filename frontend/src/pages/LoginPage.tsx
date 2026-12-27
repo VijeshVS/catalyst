@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { FormEvent } from 'react';
 
 import { getErrorMessage } from '../api';
 import { AuthFrame } from '../components/AuthFrame';
 import { useAuth } from '../auth/AuthContext';
+
+const demoEmail = 'reelwise-demo@example.com';
 
 function destinationFromState(state: unknown): string {
   if (typeof state === 'object' && state !== null && 'from' in state) {
@@ -18,17 +20,39 @@ export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const reelwise = new URLSearchParams(location.search).get('demo') === 'reelwise';
+  const localDemo = reelwise && import.meta.env.DEV && import.meta.env.MODE === 'reelwise';
+  const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (import.meta.env.PROD || !localDemo) return;
+    const controller = new AbortController();
+    fetch('/__reelwise-login', { method: 'POST', signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error();
+        return response.json();
+      })
+      .then((data) => {
+        if (!controller.signal.aborted) setCredentials(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setCredentials({ email: demoEmail, password: '' });
+          setError('Demo credentials unavailable. Enter the Reelwise password to continue.');
+        }
+      });
+    return () => controller.abort();
+  }, [localDemo]);
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const fields = new FormData(event.currentTarget);
     setBusy(true);
     setError(null);
     try {
-      await login(email.trim(), password);
+      await login(String(fields.get('email')).trim(), String(fields.get('password')));
       navigate(destinationFromState(location.state), { replace: true });
     } catch (requestError) {
       setError(getErrorMessage(requestError, 'Unable to sign in'));
@@ -39,42 +63,46 @@ export function LoginPage() {
 
   return (
     <AuthFrame
-      eyebrow="Welcome back"
-      title="Return to your control room."
+      eyebrow={reelwise ? 'Reelwise demo' : 'Welcome back'}
+      title={reelwise ? 'Sign in to Reelwise.' : 'Return to your control room.'}
       subtitle="Sign in to manage rollouts, environments, and the next safe release."
     >
-      <form className="auth-form" onSubmit={submit}>
-        <div className="form-group">
-          <label className="form-label" htmlFor="login-email">Email address</label>
-          <input
-            id="login-email"
-            className="form-input"
-            type="email"
-            autoComplete="email"
-            required
-            placeholder="you@company.com"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-        </div>
-        <div className="form-group">
-          <div className="label-row"><label className="form-label" htmlFor="login-password">Password</label><span className="form-hint">8+ characters</span></div>
-          <input
-            id="login-password"
-            className="form-input"
-            type="password"
-            autoComplete="current-password"
-            required
-            placeholder="Your password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </div>
-        {error && <div className="form-error" role="alert">{error}</div>}
-        <button type="submit" className="btn-primary auth-submit" disabled={busy}>
-          {busy ? 'Signing in…' : 'Sign in'} <span aria-hidden="true">→</span>
-        </button>
-      </form>
+      {localDemo && !credentials ? (
+        <p role="status">Loading demo account…</p>
+      ) : (
+        <form key={location.search} className="auth-form" onSubmit={submit}>
+          <div className="form-group">
+            <label className="form-label" htmlFor="login-email">Email address</label>
+            <input
+              id="login-email"
+              className="form-input"
+              type="email"
+              name="email"
+              autoComplete="username"
+              required
+              placeholder="you@company.com"
+              defaultValue={reelwise ? credentials?.email ?? demoEmail : ''}
+            />
+          </div>
+          <div className="form-group">
+            <div className="label-row"><label className="form-label" htmlFor="login-password">Password</label><span className="form-hint">8+ characters</span></div>
+            <input
+              id="login-password"
+              className="form-input"
+              type="password"
+              name="password"
+              autoComplete="current-password"
+              required
+              placeholder="Your password"
+              defaultValue={localDemo ? credentials?.password : ''}
+            />
+          </div>
+          {error && <div className="form-error" role="alert">{error}</div>}
+          <button type="submit" className="btn-primary auth-submit" disabled={busy}>
+            {busy ? 'Signing in…' : 'Sign in'} <span aria-hidden="true">→</span>
+          </button>
+        </form>
+      )}
       <p className="auth-switch">Don’t have an account? <Link to="/register">Register</Link></p>
     </AuthFrame>
   );
