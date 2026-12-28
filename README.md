@@ -7,7 +7,6 @@ rollouts, and rule-based targeting, served from a version-validated snapshot so 
 is a single conditional request and a local decision.
 
 - **Website** — https://catalyst-service.vercel.app
-- **Visual docs** — https://vijeshvs.github.io/catalyst/
 - **Runnable Python app** — [Reelwise video recommendation demo](app-examples/README.md)
 
 ---
@@ -336,15 +335,6 @@ sequenceDiagram
 
 `recommendation-engine` controls the main rail, `premium-shelf` targets paid plans, and `autoplay-previews` uses a sticky 50% rollout. Reelwise refreshes once per recommendation request.
 
-### Presentation checklist
-
-1. Show the architecture and explain the control plane and SDK.
-2. Create a flag, target a beta group and increase the rollout.
-3. Explain Murmur3 and stable buckets using the table above.
-4. Show the refresh exchange and local evaluation.
-5. Toggle the kill switch and refresh Reelwise to show the result.
-6. Explain failure behavior and the decision ledger.
-
 With 1,000 SDK instances polling every 30 seconds, average refresh traffic is about 33 requests per second if evenly distributed. Synchronized polling can create bursts. Avoid claiming guaranteed sub-millisecond latency, zero downtime or instant global propagation without measurements.
 
 ### Source references
@@ -355,6 +345,62 @@ With 1,000 SDK instances polling every 30 seconds, average refresh traffic is ab
 - [Flag routes](backend/app/api/v1/flags.py), [auth routes](backend/app/api/v1/auth.py) and [evaluation routes](backend/app/api/v1/evaluate.py)
 - [Reelwise example](app-examples/video-recommendations/README.md)
 
+
+## ETag refresh sequence
+
+The sequence below follows an SDK from its first fetch through an unchanged
+refresh and a flag update. The API checks the environment version before
+loading the snapshot.
+
+```mermaid
+sequenceDiagram
+    participant SDK as Python SDK
+    participant API as Catalyst API
+    participant DB as PostgreSQL
+    participant Redis as Redis
+
+    SDK->>API: GET /api/v1/bootstrap?project_id=12345&env=dev
+    API->>DB: Read environment version = 42
+    API->>Redis: Lookup snapshot
+    Redis-->>API: Cached snapshot or miss
+    opt Cache miss or stale version
+        API->>DB: Load flags, states and rules
+        API->>Redis: Store version 42 snapshot
+    end
+    API-->>SDK: 200 OK + ETag W/"12345:dev:42" + snapshot
+    Note over SDK: Store snapshot and ETag in memory
+
+    SDK->>API: GET /api/v1/bootstrap + If-None-Match: W/"12345:dev:42"
+    API->>DB: Read environment version = 42
+    API-->>SDK: 304 Not Modified, no body
+    Note over SDK: Keep existing snapshot
+
+    Note over DB: Flag updated, version becomes 43
+    SDK->>API: GET /api/v1/bootstrap + If-None-Match: W/"12345:dev:42"
+    API->>DB: Read environment version = 43
+    API->>Redis: Lookup current snapshot
+    Redis-->>API: Version 43 snapshot or miss
+    opt Cache miss or stale version
+        API->>DB: Load flags, states and rules
+        API->>Redis: Store version 43 snapshot
+    end
+    API-->>SDK: 200 OK + ETag W/"12345:dev:43" + snapshot
+    Note over SDK: Replace in-memory snapshot
+```
+
+## Data Model
+
+```mermaid
+erDiagram
+    USER ||--o{ ORGANIZATION : owns
+    ORGANIZATION ||--o{ PROJECT : contains
+    PROJECT ||--o{ ENVIRONMENT : contains
+    PROJECT ||--o{ FLAG : contains
+    PROJECT ||--o{ API_KEY : issues
+    FLAG ||--o{ FLAG_ENV_STATE : has
+    FLAG ||--o{ TARGETING_RULE : has
+    PROJECT ||--o{ AUDIT_LOG : records
+```
 
 ## Usage Example
 
