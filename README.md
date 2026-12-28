@@ -12,85 +12,349 @@ is a single conditional request and a local decision.
 
 ---
 
-## Architecture & Evaluation Flow
+## Presentation guide
 
-Catalyst separates the **control plane** (dashboard configuration, credentials, and audit logs) from the **data plane** (sub-millisecond local in-memory evaluation via the SDK).
+Catalyst separates feature deployment from release. Teams configure flags in the dashboard, and applications use the Python SDK to decide which experience to serve. Use the following flows to explain the system during a presentation.
 
-### 1. Client-Side Evaluation & Background Auto-Refresh
+### Things to know
 
-In high-throughput applications, the client runs with `refresh_on_evaluate=False` and a background daemon thread (`client.start_auto_refresh()`). Flag checks execute entirely in local memory with zero network latency.
+| Concept | Explanation |
+|---|---|
+| Feature flag | A named control for a feature, scoped to a project and configured per environment. |
+| Kill switch | Disabling the flag returns false before any other check. |
+| Enable to all | Returns true for everyone when the kill switch is off. |
+| Targeting | Rules run in ascending priority order. Conditions in a rule are ANDed. |
+| Murmur3 | A fast, deterministic, non-cryptographic hash of `flag_key:user_id`. The unsigned hash modulo 100 gives a bucket from 0 to 99. |
+| Sticky rollout | A bucket stays stable for the same flag and user. Increasing the percentage includes more buckets. |
+| Snapshot | Versioned flag configuration for one project environment, held in SDK memory after a successful fetch. |
+| ETag | Identifies the environment version. Matching `If-None-Match` returns 304 without a snapshot body. |
+| Redis | Caches resolved snapshots. PostgreSQL holds the authoritative configuration. |
+| JWT and SDK key | Dashboard users authenticate with JWTs. Applications send the full SDK key in `X-SDK-Key`. Keys are stored as SHA-256 hashes. |
+| Audit log | Records authenticated configuration changes and their actors. |
+| Eventual consistency | A running SDK sees changes after a successful refresh. The interval and network availability affect propagation. |
+
+### 1. Registration and login
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    participant App as Application Code
-    participant SDK as CatalystClient (In-Memory RAM)
-    participant Daemon as Daemon Thread (catalyst-auto-refresh)
-    participant API as Catalyst API (/bootstrap)
-
-    rect rgb(25, 30, 45)
-    Note over App,API: Phase 1: Client Initialization (Zero-I/O & Initial Snapshot)
-    App->>SDK: CatalystClient(sdk_key, project_id, env, refresh_on_evaluate=False)
-    SDK->>API: Initial GET /api/v1/bootstrap
-    API-->>SDK: 200 OK + Initial Flags Snapshot + ETag W/"proj:env:1"
-    SDK->>SDK: Store snapshot in local memory (self._snapshot)
-    end
-
-    rect rgb(25, 40, 30)
-    Note over App,Daemon: Phase 2: Start Background Auto-Refresh Daemon
-    App->>SDK: client.start_auto_refresh(interval=30s)
-    SDK->>Daemon: Spawn background daemon thread
-    loop Every 30 seconds
-        Daemon->>API: GET /api/v1/bootstrap (If-None-Match: ETag)
-        alt ETag Unchanged (Nothing modified in environment)
-            API-->>Daemon: 304 Not Modified (0 bytes body)
-            Daemon->>SDK: Keep serving existing in-memory snapshot
-        else ETag Changed (Flags / Rules updated on dashboard)
-            API-->>Daemon: 200 OK + New Snapshot of All Flags + New ETag
-            Daemon->>SDK: Atomic pointer swap: self._snapshot = new_snapshot
-        end
-    end
-    end
-
-    rect rgb(40, 35, 25)
-    Note over App,SDK: Phase 3: Client-Side Flag Evaluation (< 0.05ms)
-    App->>SDK: client.is_enabled("checkout-v2", user_id="u_123", attributes={"plan": "pro"})
-    Note over SDK: Evaluates locally in RAM:<br/>1. Check Kill Switch<br/>2. Check Enable All<br/>3. Match Targeting Rules<br/>4. MurmurHash3 sticky bucket < percentage
-    SDK-->>App: Return True / False (Zero network calls, ~3 microseconds)
-    end
+    actor User
+    participant UI as React dashboard
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    User->>UI: Register or sign in
+    UI->>API: POST /api/v1/auth/register or /login
+    API->>DB: Create user with password hash or look up user
+    DB-->>API: User record
+    Note over API: Verify password on login
+    API-->>UI: User, access JWT, refresh JWT
+    Note over UI: Access token in memory, refresh token in localStorage
+    UI-->>User: Open workspace
 ```
 
----
-
-### 2. Backend Snapshot Resolution (ETag Mismatch & Cache Rebuild)
-
-When the client requests `/api/v1/bootstrap` (either on startup or when the ETag changes), the backend coordinates between PostgreSQL and Redis to serve the snapshot efficiently:
+### 2. Session refresh
 
 ```mermaid
-flowchart TD
-    Req["Client Request: GET /api/v1/bootstrap<br/>Headers: X-SDK-Key, If-None-Match: ETag"] --> Auth["1. Authenticate API Key<br/>SHA-256 hash lookup in api_keys table"]
-    
-    Auth -- "Invalid / Revoked" --> Err404["Return 404 / 401 Unauthorized"]
-    Auth -- "Valid Key" --> FetchVer["2. Read Environment.version from PostgreSQL<br/>SELECT version FROM environments WHERE project_id = :id AND name = :env"]
-    
-    FetchVer --> BuildETag["3. Build Current Server ETag<br/>W/'project_id:env:version'"]
-    BuildETag --> CompareETag{"4. Does If-None-Match == Server ETag?"}
-    
-    CompareETag -- "YES (Unchanged)" --> Resp304["Return HTTP 304 Not Modified<br/>- Empty body (0 bytes)<br/>- No Redis / flag DB queries"]
-    
-    CompareETag -- "NO (Initial or Changed)" --> CheckRedis{"5. Check Redis Snapshot Cache<br/>catalyst:snapshot:project_id:env"}
-    
-    CheckRedis -- "Cache Hit (Version Matches)" --> LoadRedis["Load Snapshot from Redis<br/>Header: X-Catalyst-Cache: redis"]
-    
-    CheckRedis -- "Cache Miss / Stale" --> QueryPG["6. Rebuild from PostgreSQL<br/>JOIN flags, flag_env_states, targeting_rules<br/>WHERE project_id = :project_id"]
-    
-    QueryPG --> WriteRedis["Store Snapshot in Redis<br/>TTL: SNAPSHOT_CACHE_TTL<br/>Header: X-Catalyst-Cache: postgres"]
-    
-    LoadRedis --> Resp200["Return HTTP 200 OK<br/>- Full JSON snapshot of all flags<br/>- New ETag header"]
-    WriteRedis --> Resp200
+sequenceDiagram
+    participant UI as React API client
+    participant API as FastAPI
+    UI->>API: Request with access token
+    API-->>UI: 401
+    UI->>API: POST /api/v1/auth/refresh
+    alt Valid refresh token
+        API-->>UI: New tokens
+        UI->>API: Retry original request once
+        API-->>UI: Data
+    else Refresh fails
+        UI->>UI: Clear session and notify auth context
+        UI-->>UI: Redirect to login
+    end
 ```
 
----
+Concurrent requests share the refresh operation. Protected routes also restore a session using the saved refresh token on page load.
+
+### 3. Organization and project creation
+
+```mermaid
+sequenceDiagram
+    actor Admin
+    participant UI as Dashboard
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    Admin->>UI: Create organization
+    UI->>API: POST /api/v1/organizations
+    API->>DB: Insert organization with owner ID
+    API-->>UI: Organization
+    Admin->>UI: Create project
+    UI->>API: POST /api/v1/organizations/{id}/projects
+    API->>DB: Verify ownership and insert project
+    API->>DB: Create dev, staging, prod
+    API->>DB: Commit
+    API-->>UI: Project details
+```
+
+The organization owns projects. Each project has isolated environments and flag configurations.
+
+### 4. Flag creation
+
+```mermaid
+sequenceDiagram
+    actor Admin
+    participant UI as Dashboard
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    participant R as Redis
+    Admin->>UI: Create new-checkout
+    UI->>API: POST /api/v1/flags?project_id=P
+    API->>DB: Verify ownership and unique flag key
+    API->>DB: Insert flag and environment states at 0%
+    API->>DB: Increment environment versions
+    API->>R: Invalidate project snapshots
+    API->>DB: Insert audit entry and commit
+    API-->>UI: Created flag
+```
+
+New flags start at 0% rollout. Version changes tell SDKs to fetch updated configuration.
+
+### 5. Rollout and kill switch updates
+
+```mermaid
+sequenceDiagram
+    actor Admin
+    participant UI as Dashboard
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    participant R as Redis
+    participant SDK as Application SDK
+    Admin->>UI: Change rollout or kill switch
+    UI->>API: PATCH /flags/{key}/environments/{env}?project_id=P
+    API->>DB: Validate ownership and update state
+    API->>DB: Increment environment version
+    API->>R: Invalidate snapshot
+    API->>DB: Write audit log and commit
+    API-->>UI: Updated state
+    SDK->>API: Next bootstrap refresh
+    API-->>SDK: Updated snapshot when version differs
+    SDK->>SDK: Replace local snapshot
+```
+
+The kill switch takes effect in an SDK after its next successful refresh. The checked-in version increment uses a read and Python increment. Concurrent writes can lose increments. Database-side atomic increments are the recommended fix.
+
+### 6. Targeting rules
+
+```mermaid
+sequenceDiagram
+    actor Admin
+    participant UI as Rule builder
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    participant R as Redis
+    Admin->>UI: Set plan in [premium, family]
+    UI->>UI: Preview condition match
+    UI->>API: POST flag environment rules
+    API->>API: Validate conditions and operators
+    API->>DB: Insert rule with priority
+    API->>DB: Increment environment version
+    API->>R: Invalidate snapshot
+    API->>DB: Record audit and commit
+    API-->>UI: Created rule
+```
+
+A rule matches when all its conditions match. The first matching rule wins. If rules exist and none match, the result is false. A matched rule's `serve` value is returned inside the rollout bucket and its opposite outside.
+
+### 7. SDK bootstrap and background refresh
+
+```mermaid
+sequenceDiagram
+    participant App as Customer application
+    participant SDK as Python SDK
+    participant API as Catalyst API
+    participant DB as PostgreSQL
+    participant R as Redis
+    App->>SDK: Construct client with refresh_on_evaluate=False
+    Note over SDK: Construction performs no network I/O
+    App->>SDK: refresh()
+    SDK->>API: GET /bootstrap with X-SDK-Key
+    API->>DB: Authenticate key and read environment version
+    API->>R: Read matching snapshot
+    alt Cache miss
+        API->>DB: Load flags, states and rules
+        API->>R: Store snapshot with TTL
+    end
+    API-->>SDK: 200 snapshot and ETag
+    SDK->>SDK: Store snapshot in memory
+    App->>SDK: start_auto_refresh(interval=30)
+    loop Background thread
+        SDK->>API: GET /bootstrap with If-None-Match
+        API->>DB: Authenticate and read version
+        alt Version unchanged
+            API-->>SDK: 304 Not Modified
+            SDK->>SDK: Keep snapshot
+        else Version changed
+            API->>R: Check versioned cache
+            Note over API,DB: Rebuild from PostgreSQL on miss
+            API-->>SDK: 200 new snapshot and ETag
+            SDK->>SDK: Replace snapshot
+        end
+    end
+```
+
+The default is `refresh_on_evaluate=True`. Set it to false and explicitly start background refresh to keep checks local. Bootstrap query parameters are `project_id` and `env`. The SDK sends `Accept: application/json` and `X-SDK-Key`, plus `If-None-Match` after receiving an ETag.
+
+### 8. Local flag evaluation
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant App as Customer application
+    participant SDK as Python SDK
+    participant Memory as Snapshot
+    User->>App: Open checkout
+    App->>SDK: is_enabled("new-checkout", user_id="alice", attributes={"plan":"premium"})
+    SDK->>Memory: Find flag
+    Memory-->>SDK: Switches, rules, percentage
+    SDK->>SDK: Check kill switch
+    SDK->>SDK: Check enable-all
+    SDK->>SDK: Match rules by priority
+    SDK->>SDK: Compare bucket with percentage
+    SDK-->>App: Boolean decision
+    App-->>User: Selected checkout experience
+```
+
+The evaluator exits early for switches or unmatched rules. `evaluate()` also returns a reason and matched rule ID. In local-only mode the check makes no network request.
+
+### 9. Sticky rollout with Murmur3
+
+```mermaid
+sequenceDiagram
+    participant SDK
+    participant Hash as Murmur3 x86_32
+    SDK->>Hash: UTF-8 encode new-checkout:alice and hash
+    Hash-->>SDK: Unsigned 32-bit hash
+    SDK->>SDK: hash modulo 100 gives bucket
+    SDK->>SDK: bucket less than rollout percentage?
+    Note over SDK: Same input produces the same bucket on every check
+```
+
+Illustrative buckets at 25% and 50% rollout
+
+| User | Bucket | 25% | 50% |
+|---|---:|---|---|
+| Alice | 7 | true | true |
+| Bob | 61 | false | false |
+| Charlie | 17 | true | true |
+| David | 44 | false | true |
+
+These buckets illustrate the comparison. Actual buckets depend on the exact flag key and user ID. Murmur3 is unsuitable for password hashing.
+
+### 10. Server-side evaluation
+
+```mermaid
+sequenceDiagram
+    participant App as Application
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    participant R as Redis
+    App->>API: POST /evaluate?project_id=P with flag and context
+    API->>DB: Authenticate and resolve environment
+    API->>R: Load versioned snapshot
+    alt Cache miss
+        API->>DB: Load flag configuration
+        API->>R: Cache snapshot
+    end
+    API->>API: Evaluate flag with supplied context
+    API-->>App: Value, reason, rule ID
+```
+
+`/batch-evaluate` applies the same evaluation to multiple flags using one context.
+
+### 11. SDK key creation
+
+```mermaid
+sequenceDiagram
+    actor Admin
+    participant UI as Dashboard
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    participant SDK
+    Admin->>UI: Create environment SDK key
+    UI->>API: POST /projects/{id}/keys
+    API->>API: Generate random key and SHA-256 hash
+    API->>DB: Store hash and metadata
+    API-->>UI: Raw key shown once
+    Admin->>SDK: Configure raw key
+    SDK->>API: Bootstrap with X-SDK-Key
+    API->>DB: Match hash and check project scope
+    API-->>SDK: Authorized snapshot
+```
+
+Use separate keys per environment. Verify the deployed API's scope enforcement before claiming environment isolation.
+
+### 12. Refresh failure and recovery
+
+```mermaid
+sequenceDiagram
+    participant App
+    participant SDK
+    participant API as Catalyst API
+    SDK->>API: Refresh snapshot
+    API--xSDK: Timeout or error
+    SDK->>SDK: Mark read failed
+    App->>SDK: is_enabled(flag)
+    SDK-->>App: False
+    Note over SDK: Failed reads use a backoff window
+    SDK->>API: Later refresh
+    API-->>SDK: 200 or 304
+    SDK->>SDK: Clear read-failed state
+    App->>SDK: is_enabled(flag)
+    SDK-->>App: Evaluate using snapshot
+```
+
+A failed read makes the SDK fail closed even if an older snapshot exists. Missing snapshots and missing flag keys also return false.
+
+### 13. Reelwise demonstration
+
+```mermaid
+sequenceDiagram
+    actor Viewer
+    participant UI as Reelwise frontend
+    participant API as Reelwise FastAPI
+    participant SDK as Catalyst SDK
+    participant C as Catalyst API
+    participant Rank as Recommendation logic
+    Viewer->>UI: Select viewer and plan
+    UI->>API: GET /api/recommendations
+    API->>SDK: refresh()
+    SDK->>C: Conditional bootstrap
+    C-->>SDK: 200 or 304
+    API->>SDK: Evaluate three flags locally
+    SDK-->>API: Decisions and reasons
+    API->>Rank: Select personalized or trending titles
+    Rank-->>API: Titles and optional shelf
+    API-->>UI: Recommendations, autoplay and ledger
+    UI-->>Viewer: Render results
+```
+
+`recommendation-engine` controls the main rail, `premium-shelf` targets paid plans, and `autoplay-previews` uses a sticky 50% rollout. Reelwise refreshes once per recommendation request.
+
+### Presentation checklist
+
+1. Show the architecture and explain the control plane and SDK.
+2. Create a flag, target a beta group and increase the rollout.
+3. Explain Murmur3 and stable buckets using the table above.
+4. Show the refresh exchange and local evaluation.
+5. Toggle the kill switch and refresh Reelwise to show the result.
+6. Explain failure behavior and the decision ledger.
+
+With 1,000 SDK instances polling every 30 seconds, average refresh traffic is about 33 requests per second if evenly distributed. Synchronized polling can create bursts. Avoid claiming guaranteed sub-millisecond latency, zero downtime or instant global propagation without measurements.
+
+### Source references
+
+- [Backend evaluator](backend/app/services/evaluator.py) and [SDK hashing](packages/catalyst-python-sdk/src/catalyst_sdk/hashing.py)
+- [SDK client](packages/catalyst-python-sdk/src/catalyst_sdk/client.py) and [transport](packages/catalyst-python-sdk/src/catalyst_sdk/transport.py)
+- [Bootstrap](backend/app/api/v1/bootstrap.py), [snapshots](backend/app/services/snapshots.py) and [environment versions](backend/app/services/environments.py)
+- [Flag routes](backend/app/api/v1/flags.py), [auth routes](backend/app/api/v1/auth.py) and [evaluation routes](backend/app/api/v1/evaluate.py)
+- [Reelwise example](app-examples/video-recommendations/README.md)
+
 
 ## Usage Example
 
@@ -106,9 +370,10 @@ client = CatalystClient(
 )
 
 # 2. Start background auto-refresh daemon once at boot
+client.refresh()  # Load the initial snapshot explicitly
 client.start_auto_refresh(interval=30.0)
 
-# 3. Inside your request handlers (pure in-memory, ~0.003 ms, 0 network I/O):
+# 3. Inside your request handlers (pure in-memory, 0 network I/O):
 if client.is_enabled("new-checkout", user_id=current_user.id, attributes={"plan": "pro"}):
     # Render new checkout
     ...
