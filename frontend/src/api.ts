@@ -606,10 +606,18 @@ export async function evaluateFlag(data: {
 // ---------------------------------------------------------------------------
 // Audit log
 // ---------------------------------------------------------------------------
-export async function fetchAuditLogs(projectId: string): Promise<AuditLog[]> {
-  return jsonRequest<AuditLog[]>(
-    `${API_BASE}/audit?project_id=${encodeURIComponent(projectId)}`,
-  );
+export async function fetchAuditLogs(
+  projectId: string,
+  options: { offset?: number; limit?: number; flagOnly?: boolean; env?: string; flagId?: string; action?: string } = {},
+): Promise<AuditLog[]> {
+  const params = new URLSearchParams({ project_id: projectId });
+  if (options.offset !== undefined) params.set('offset', String(options.offset));
+  if (options.limit !== undefined) params.set('limit', String(options.limit));
+  if (options.flagOnly) params.set('flag_only', 'true');
+  if (options.env) params.set('env', options.env);
+  if (options.flagId) params.set('flag_id', options.flagId);
+  if (options.action) params.set('action', options.action);
+  return jsonRequest<AuditLog[]>(`${API_BASE}/audit?${params}`);
 }
 
 // ---------------------------------------------------------------------------
