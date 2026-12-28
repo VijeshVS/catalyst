@@ -191,7 +191,8 @@ Architecture:
 - `AppShell`/`Sidebar` handle organization switching and project navigation and link out to the public `/docs` SDK reference. The global header holds only branding, health status, and the user menu.
 - `LandingPage.tsx` presents the public narrative in Situation, Task, Action, Result order. The action includes capabilities, system design, and evaluation order. Results describe supported controls and local evaluation behavior. The architecture and evaluation diagrams use CSS without a runtime diagram library.
 - `DocsPage.tsx` is the public SDK reference at `/docs`, kept in sync with the SDK README by hand.
-- RealWise Login opens `/login?demo=reelwise` with the demo email. Only `cd frontend && npm run demo` at `http://127.0.0.1:5174` loads both fields from the example's local `.env` and proxies API requests to production on Render. The public build relies on the browser for saved passwords.
+- RealWise Login opens `/login?demo=reelwise`, fills both fields and waits for Sign in. Vercel's `POST /api/reelwise-login` publicly returns the shared demo email and `REELWISE_PUBLIC_DEMO_PASSWORD` with `Cache-Control: no-store`. Set only a dedicated public demo password. Missing configuration leaves manual sign-in available.
+- `cd frontend && npm run demo` at `http://127.0.0.1:5174` loads both fields from the example's local `.env` and proxies Catalyst requests to production on Render.
 - `lib/docsSearch.ts` owns the docs search index and matching so it is unit tested without rendering.
 - `lib/targeting.ts` owns the operator catalogue, shared value coercion, list-token splitting/joining, draft validation, and attribute-input parsing (`key=value` lines or JSON).
 - `lib/attributeCatalog.ts` owns the preset attribute catalogue and the client-side evaluator mirror (`previewConditionMatch`/`previewRuleMatch`) used for the builder's match preview. The server stays the source of truth; the preview is advisory.
@@ -265,7 +266,7 @@ Frontend (`cd frontend`):
 - `npm run test` — routing, auth-aware API client, targeting helpers, rule builder, rollout slider, docs search, flag card, API keys page
 - `npm run lint`
 - `npm run build`
-- **102 tests passing** across 9 files.
+- **104 tests passing** across 9 files.
 
 ## Deployment
 

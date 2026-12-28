@@ -21,20 +21,21 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const reelwise = new URLSearchParams(location.search).get('demo') === 'reelwise';
-  const localDemo = reelwise && import.meta.env.DEV && import.meta.env.MODE === 'reelwise';
+  const fillDemo = reelwise && (import.meta.env.PROD || import.meta.env.MODE === 'reelwise');
   const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (import.meta.env.PROD || !localDemo) return;
+    if (!fillDemo) return;
     const controller = new AbortController();
-    fetch('/__reelwise-login', { method: 'POST', signal: controller.signal })
+    fetch('/api/reelwise-login', { method: 'POST', signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error();
         return response.json();
       })
       .then((data) => {
+        if (!data?.email || !data?.password) throw new Error();
         if (!controller.signal.aborted) setCredentials(data);
       })
       .catch(() => {
@@ -44,7 +45,7 @@ export function LoginPage() {
         }
       });
     return () => controller.abort();
-  }, [localDemo]);
+  }, [fillDemo]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -65,9 +66,11 @@ export function LoginPage() {
     <AuthFrame
       eyebrow={reelwise ? 'Reelwise demo' : 'Welcome back'}
       title={reelwise ? 'Sign in to Reelwise.' : 'Return to your control room.'}
-      subtitle="Sign in to manage rollouts, environments, and the next safe release."
+      subtitle={reelwise
+        ? 'This is a shared demo account. Changes are visible to everyone.'
+        : 'Sign in to manage rollouts, environments, and the next safe release.'}
     >
-      {localDemo && !credentials ? (
+      {fillDemo && !credentials ? (
         <p role="status">Loading demo account…</p>
       ) : (
         <form key={location.search} className="auth-form" onSubmit={submit}>
@@ -78,7 +81,7 @@ export function LoginPage() {
               className="form-input"
               type="email"
               name="email"
-              autoComplete="username"
+              autoComplete={reelwise ? 'off' : 'username'}
               required
               placeholder="you@company.com"
               defaultValue={reelwise ? credentials?.email ?? demoEmail : ''}
@@ -91,10 +94,10 @@ export function LoginPage() {
               className="form-input"
               type="password"
               name="password"
-              autoComplete="current-password"
+              autoComplete={reelwise ? 'off' : 'current-password'}
               required
               placeholder="Your password"
-              defaultValue={localDemo ? credentials?.password : ''}
+              defaultValue={fillDemo ? credentials?.password : ''}
             />
           </div>
           {error && <div className="form-error" role="alert">{error}</div>}
