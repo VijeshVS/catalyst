@@ -43,16 +43,38 @@ describe('public and protected routing', () => {
     expect(screen.getByText('FastAPI')).toBeInTheDocument();
   });
 
-  it('links to the Reelwise account without shipping a password', async () => {
-    const request = vi.fn();
+  it('fills both fields from RealWise Login in production and waits for submission', async () => {
+    vi.stubEnv('PROD', true);
+    const request = vi.fn(async () => response({ email: 'reelwise-demo@example.com', password: 'demo-only' }));
     vi.stubGlobal('fetch', request);
     renderAt('/');
     const link = await screen.findByRole('link', { name: 'RealWise Login' });
     expect(link).toHaveAttribute('href', '/login?demo=reelwise');
     fireEvent.click(link);
     expect(await screen.findByLabelText('Email address')).toHaveValue('reelwise-demo@example.com');
+    expect(screen.getByLabelText('Password')).toHaveValue('demo-only');
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith('/api/reelwise-login', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('leaves ordinary sign-in blank without requesting demo credentials', async () => {
+    vi.stubEnv('PROD', true);
+    const request = vi.fn();
+    vi.stubGlobal('fetch', request);
+    renderAt('/login');
+    expect(await screen.findByLabelText('Email address')).toHaveValue('');
     expect(screen.getByLabelText('Password')).toHaveValue('');
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it('allows manual sign-in if the demo password is unavailable', async () => {
+    vi.stubEnv('PROD', true);
+    vi.stubGlobal('fetch', vi.fn(async () => response({}, 503)));
+    renderAt('/login?demo=reelwise');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Demo credentials unavailable');
+    expect(screen.getByLabelText('Email address')).toHaveValue('reelwise-demo@example.com');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    expect(screen.getByRole('button', { name: /sign in/i })).toBeEnabled();
   });
 
   it('fills both fields in local Reelwise mode and waits for the presenter to submit', async () => {
@@ -63,7 +85,7 @@ describe('public and protected routing', () => {
     expect(await screen.findByLabelText('Email address')).toHaveValue('presenter@example.com');
     expect(screen.getByLabelText('Password')).toHaveValue('example-only');
     expect(request).toHaveBeenCalledTimes(1);
-    expect(request).toHaveBeenCalledWith('/__reelwise-login', expect.objectContaining({ method: 'POST' }));
+    expect(request).toHaveBeenCalledWith('/api/reelwise-login', expect.objectContaining({ method: 'POST' }));
   });
 
   it('serves the SDK documentation at /docs without authentication', async () => {

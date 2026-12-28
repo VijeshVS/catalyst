@@ -9,7 +9,7 @@ function reelwiseLogin(): Plugin {
     name: 'local-reelwise-login',
     apply: 'serve',
     configureServer(server) {
-      server.middlewares.use('/__reelwise-login', (req, res) => {
+      server.middlewares.use('/api/reelwise-login', (req, res) => {
         res.setHeader('Cache-Control', 'no-store')
         if (req.method !== 'POST' || req.socket.remoteAddress !== '127.0.0.1'
             || req.headers.host !== '127.0.0.1:5174' || req.headers.origin !== 'http://127.0.0.1:5174') {
