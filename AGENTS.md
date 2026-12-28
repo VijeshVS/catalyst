@@ -188,6 +188,7 @@ Architecture:
 - `api.ts` attaches bearer tokens, shares a single refresh request, retries once after a `401`, and emits an auth-expired event when refresh fails. Access tokens stay in memory; the refresh token uses localStorage (documented MVP tradeoff, not httpOnly).
 - `WorkspaceContext` owns org/project summaries, last-valid organization persistence, and org/project creation.
 - `useProject(projectId)` owns flags, environments, active environment/query state, polling, playground evaluation, and flag/environment/rule mutations.
+- The project Change History tab displays flag audit events with environment, flag and action filters, pagination and before/after details. `GET /audit` supports `flag_only`, `env`, `flag_id`, `action`, `offset` and a limit of 1–200.
 - `AppShell`/`Sidebar` handle organization switching and project navigation and link out to the public `/docs` SDK reference. The global header holds only branding, health status, and the user menu.
 - `LandingPage.tsx` presents the public narrative in Situation, Task, Action, Result order. The action includes capabilities, system design, and evaluation order. Results describe supported controls and local evaluation behavior. The architecture and evaluation diagrams use CSS without a runtime diagram library.
 - `DocsPage.tsx` is the public SDK reference at `/docs`, kept in sync with the SDK README by hand.
@@ -254,7 +255,7 @@ Backend (`cd backend && uv run pytest`):
 - Self-contained: `tests/conftest.py` points the app at a temporary SQLite database (`aiosqlite`) before any app module is imported, so no PostgreSQL/Redis is needed and the dev database is untouched.
 - The default API fixture registers an authenticated account; `anon_client` covers auth and protection tests.
 - Coverage: health/root, sticky rollout hashing, kill switch, rule evaluation, rule CRUD with condition validation and dense re-ordering, cross-user/project/environment isolation, rule precedence and environment-scoped cache invalidation, organization and project CRUD, custom environment management, project scoping, bootstrap ETag scoping (304 → 200 on mutation), Redis snapshot caching including degradation when Redis is absent/broken/undecodable, registration/login/refresh/me, password validation and hashing, auth rate limiting, cross-user authorization and audit attribution, API key management, `X-SDK-Key` auth and project-scoped SDK access, mutation timestamps and the absence of `archived`, both switches at once, the 0% and 100% rollout endpoints, rollout monotonicity, the rules-filtered-out case, and server/SDK parity fuzzing over both switches plus rules and a percentage.
-- **113 tests passing.**
+- **114 tests passing.**
 
 SDK (`cd packages/catalyst-python-sdk && uv run --with pytest --with mmh3 pytest`):
 

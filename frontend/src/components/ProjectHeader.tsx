@@ -26,6 +26,7 @@ export function ProjectHeader({ organization, project, projectData }: ProjectHea
   const query = location.search;
   const isFlags = currentPath === basePath;
   const isEnvironments = currentPath === `${basePath}/environments`;
+  const isAudit = currentPath === `${basePath}/audit`;
   const isKeys = currentPath === `${basePath}/keys`;
 
   const navigateEnvironment = (environment: string) => {
@@ -115,6 +116,12 @@ export function ProjectHeader({ organization, project, projectData }: ProjectHea
           className={`project-tab ${isKeys ? 'active' : ''}`}
         >
           API Keys
+        </Link>
+        <Link
+          to={withEnvironment(`${basePath}/audit`, query, projectData.activeEnv)}
+          className={`project-tab ${isAudit ? 'active' : ''}`}
+        >
+          Change History
         </Link>
       </nav>
     </div>
