@@ -7,7 +7,6 @@ rollouts, and rule-based targeting, served from a version-validated snapshot so 
 is a single conditional request and a local decision.
 
 - **Website** — https://catalyst-service.vercel.app
-- **Visual docs** — https://vijeshvs.github.io/catalyst/
 - **Runnable Python app** — [Reelwise video recommendation demo](app-examples/README.md)
 
 ---
