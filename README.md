@@ -7,9 +7,36 @@ rollouts, and rule-based targeting, served from a version-validated snapshot so 
 is a single conditional request and a local decision.
 
 - **Website** — https://catalyst-service.vercel.app
-- **Runnable Python app** — [Reelwise video recommendation demo](app-examples/README.md)
+- **Reelwise frontend** — [https://reelwise-demo.vercel.app/](https://reelwise-demo.vercel.app/)
+- **Runnable Python app** — [Reelwise video recommendation demo](app-examples/video-recommendations/README.md)
 
 ---
+
+## Reelwise — Catalyst SDK in action
+
+[Open the Reelwise demo](https://reelwise-demo.vercel.app/) to change the viewer ID and plan, inspect the decision ledger, and see how feature flags change the recommendation experience.
+
+| Flag | Demo behavior | What it demonstrates |
+|---|---|---|
+| `recommendation-engine` | On shows personalized picks; off shows global trending titles. | A master switch for a feature release. |
+| `premium-shelf` | Shows the early-access shelf for Premium and Family plans. | Attribute-based targeting with the viewer's plan. |
+| `autoplay-previews` | Automatically starts previews for the 50% rollout cohort. | Sticky percentage rollout using the viewer ID. |
+
+### How Reelwise uses the SDK
+
+The FastAPI backend creates a `CatalystClient` with the project ID, SDK key and environment from configuration. It sets `refresh_on_evaluate=False`. For each recommendation request, it calls `refresh()` once, scopes the client to the viewer and plan, then evaluates all three flags locally.
+
+```python
+client.refresh()
+viewer = client.for_user(user_id, {"plan": plan_value})
+results = {key: viewer.evaluate(key) for key in (
+    "recommendation-engine", "premium-shelf", "autoplay-previews"
+)}
+```
+
+The refresh uses the cached ETag when available. An unchanged snapshot returns `304`; a changed one returns the new configuration. The SDK evaluates the flags in memory, and Reelwise uses the values to build the response and the decision ledger. This demo refreshes per request rather than running a background refresh thread. If refresh fails, the SDK fails closed and Reelwise serves its fallback rail.
+
+See the [Reelwise guide](app-examples/video-recommendations/README.md) and [implementation](app-examples/video-recommendations/app.py) for setup and details.
 
 ## Presentation guide
 
